@@ -1,0 +1,772 @@
+<?php
+// ✅ CORRECCIÓN 1: session_start() SIEMPRE debe ir primero
+session_start();
+require_once '/var/www/html/subdominios_a_url.php';
+// ✅ CORRECCIÓN 2: Credenciales en archivo externo separado (seguro)
+include 'config/dbsec.php';
+
+// ✅ CORRECCIÓN 3: Verificar sesión activa antes de mostrar cualquier contenido
+if (!isset($_SESSION['Id'])) {
+    header("Location: lgstart.html");
+    exit();
+}
+?>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>Logisterra – Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Favicon -->
+    <link href="img/escsinfon.png" rel="icon">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+
+    <!-- ✅ CORRECCIÓN 4: Solo UNA versión de FontAwesome -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-base:        #f2f4f8;
+            --bg-card:        rgba(255,255,255,0.85);
+            --bg-card-hover:  rgba(255,255,255,0.97);
+            --border:         rgba(0,0,0,0.08);
+            --border-hover:   rgba(25,135,194,0.45);
+            --blue:           #1987C2;
+            --blue-light:     #1572a8;
+            --blue-glow:      rgba(25,135,194,0.18);
+            --green:          #18b814;
+            --green-glow:     rgba(24,184,20,0.15);
+            --text-primary:   #0d1117;
+            --text-secondary: #4a5568;
+            --text-muted:     #9aa3b0;
+            --danger:         #e53e3e;
+            --radius:         20px;
+            --sidebar-w:      72px;
+            --sidebar-open:   230px;
+            --topbar-h:       62px;
+            --transition:     0.38s cubic-bezier(0.4,0,0.2,1);
+        }
+
+        *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background: var(--bg-base);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ─── Fondo decorativo ─── */
+        body::before {
+            content: '';
+            position: fixed;
+            top: -200px; left: -200px;
+            width: 700px; height: 700px;
+            background: radial-gradient(circle, rgba(25,135,194,0.10) 0%, transparent 65%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 0;
+            animation: blobDrift 20s ease-in-out infinite alternate;
+        }
+        body::after {
+            content: '';
+            position: fixed;
+            bottom: -150px; right: -150px;
+            width: 500px; height: 500px;
+            background: radial-gradient(circle, rgba(24,184,20,0.07) 0%, transparent 65%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 0;
+            animation: blobDrift2 25s ease-in-out infinite alternate;
+        }
+        @keyframes blobDrift  { from{transform:translate(0,0)} to{transform:translate(40px,30px)} }
+        @keyframes blobDrift2 { from{transform:translate(0,0)} to{transform:translate(-30px,-20px)} }
+
+        /* ─── Sidebar ─── */
+        .sidebar {
+            position: fixed;
+            top: 0; left: 0;
+            width: var(--sidebar-w);
+            height: 100vh;
+            background: rgba(255,255,255,0.90);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border-right: 1px solid var(--border);
+            box-shadow: 2px 0 24px rgba(0,0,0,0.07);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 18px 0 24px;
+            z-index: 200;
+            transition: width var(--transition);
+            overflow: hidden;
+        }
+        .sidebar.expanded { width: var(--sidebar-open); }
+
+        /* Botón toggle flecha */
+        .sidebar-toggle {
+            width: 36px; height: 36px;
+            background: rgba(25,135,194,0.10);
+            border: 1px solid rgba(25,135,194,0.20);
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer;
+            margin-bottom: 20px;
+            flex-shrink: 0;
+            transition: all 0.2s;
+            color: var(--blue);
+            font-size: 13px;
+        }
+        .sidebar-toggle:hover { background: rgba(25,135,194,0.18); }
+        .sidebar-toggle i { transition: transform 0.4s cubic-bezier(0.4,0,0.2,1); }
+        .sidebar.expanded .sidebar-toggle i { transform: rotate(180deg); }
+
+        /* Logo sidebar */
+        .sidebar-logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 0 14px;
+            margin-bottom: 24px;
+            flex-shrink: 0;
+            overflow: hidden;
+            width: 100%;
+        }
+        .sidebar-logo img {
+            width: 38px; height: 38px;
+            object-fit: contain;
+            flex-shrink: 0;
+            border-radius: 8px;
+        }
+        .sidebar-logo-text {
+            font-family: 'Sora', sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            white-space: nowrap;
+            opacity: 0;
+            transition: opacity 0.25s 0.1s;
+            background: linear-gradient(90deg, var(--blue), var(--green));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .sidebar.expanded .sidebar-logo-text { opacity: 1; }
+
+        .nav-links { width: 100%; flex: 1; }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 12px 14px;
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-size: 13.5px;
+            font-weight: 500;
+            white-space: nowrap;
+            border-left: 3px solid transparent;
+            transition: all 0.2s;
+            margin: 1px 0;
+        }
+        .nav-link i {
+            width: 22px; text-align: center;
+            font-size: 15px;
+            color: var(--blue);
+            flex-shrink: 0;
+        }
+        /* Ocultar texto cuando está colapsado */
+        .nav-link span {
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+        }
+        .sidebar.expanded .nav-link span { opacity: 1; }
+
+        .nav-link:hover {
+            color: var(--blue);
+            background: rgba(25,135,194,0.07);
+            border-left-color: var(--blue);
+        }
+        .nav-link.danger { color: var(--text-secondary); }
+        .nav-link.danger i { color: var(--danger); }
+        .nav-link.danger:hover {
+            color: var(--danger);
+            background: rgba(229,62,62,0.06);
+            border-left-color: var(--danger);
+        }
+
+        .sidebar-bottom { margin-top: auto; width: 100%; }
+
+        /* ─── Topbar ─── */
+        .topbar {
+            position: fixed;
+            top: 0;
+            left: var(--sidebar-w);
+            right: 0;
+            height: var(--topbar-h);
+            background: rgba(255,255,255,0.82);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-bottom: 1px solid var(--border);
+            box-shadow: 0 1px 16px rgba(0,0,0,0.06);
+            display: flex;
+            align-items: center;
+            padding: 0 32px;
+            gap: 12px;
+            z-index: 100;
+            transition: left var(--transition);
+        }
+        .topbar.shifted { left: var(--sidebar-open); }
+
+        .topbar-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .topbar-brand img {
+            height: 32px;
+            width: auto;
+            object-fit: contain;
+        }
+        .topbar-brand-text {
+            font-family: 'Sora', sans-serif;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
+        .topbar-divider {
+            width: 1px; height: 20px;
+            background: var(--border);
+        }
+        .topbar-page {
+            font-size: 13px;
+            color: var(--text-muted);
+            font-weight: 400;
+        }
+
+        .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+
+        .topbar-avatar {
+            width: 34px; height: 34px;
+            background: linear-gradient(135deg, var(--blue), var(--green));
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 13px; color: #fff; font-weight: 600;
+        }
+
+        .btn-logout {
+            display: inline-flex; align-items: center; gap: 7px;
+            background: rgba(229,62,62,0.08);
+            color: var(--danger);
+            border: 1px solid rgba(229,62,62,0.2);
+            border-radius: 10px;
+            padding: 7px 16px;
+            font-size: 12.5px;
+            font-weight: 600;
+            text-decoration: none;
+            transition: all 0.2s;
+        }
+        .btn-logout:hover {
+            background: rgba(229,62,62,0.15);
+            color: var(--danger);
+            transform: translateY(-1px);
+        }
+
+        /* ─── Main ─── */
+        .main {
+            margin-left: var(--sidebar-w);
+            padding-top: var(--topbar-h);
+            position: relative;
+            z-index: 1;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ─── Carrusel ─── */
+        .carousel-wrap {
+            position: relative;
+            width: 100%;
+            overflow: hidden;
+        }
+
+        /* ✅ CORRECCIÓN 5: Carrusel con Bootstrap 5 (data-bs-*) */
+        .hero-carousel {
+            width: 100%;
+        }
+        .carousel-slide {
+            position: relative;
+            height: 520px;
+            overflow: hidden;
+        }
+        .carousel-slide .bg {
+            position: absolute;
+            inset: 0;
+            background-size: cover;
+            background-position: center;
+            transform: scale(1.06);
+            transition: transform 8s ease;
+            filter: brightness(0.72);
+        }
+        .carousel-slide.active .bg {
+            transform: scale(1.0);
+        }
+
+        /* Overlay gradiente sobre las fotos */
+        .carousel-slide::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(
+                to bottom,
+                rgba(242,244,248,0.10) 0%,
+                rgba(242,244,248,0.55) 100%
+            );
+            pointer-events: none;
+        }
+
+        .slide-caption {
+            position: absolute;
+            bottom: 52px;
+            left: 52px;
+            z-index: 10;
+            animation: captionIn 0.7s 0.2s both;
+        }
+        @keyframes captionIn {
+            from { opacity:0; transform: translateY(16px); }
+            to   { opacity:1; transform: translateY(0); }
+        }
+        .slide-caption .pill {
+            display: inline-flex; align-items: center; gap: 7px;
+            background: rgba(255,255,255,0.22);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.35);
+            border-radius: 50px;
+            padding: 5px 14px;
+            font-size: 11px;
+            font-weight: 600;
+            color: #fff;
+            letter-spacing: 0.5px;
+            margin-bottom: 14px;
+        }
+        .slide-caption h2 {
+            font-family: 'Sora', sans-serif;
+            font-size: clamp(24px, 3.5vw, 42px);
+            font-weight: 700;
+            color: #fff;
+            text-shadow: 0 2px 20px rgba(0,0,0,0.3);
+            line-height: 1.15;
+        }
+
+        /* Controles del carrusel */
+        .carousel-btn {
+            position: absolute;
+            top: 50%; transform: translateY(-50%);
+            width: 44px; height: 44px;
+            background: rgba(255,255,255,0.22);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.35);
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            color: #fff; font-size: 15px;
+            text-decoration: none;
+            z-index: 20;
+            transition: all 0.2s;
+        }
+        .carousel-btn:hover {
+            background: rgba(255,255,255,0.40);
+            color: #fff;
+            transform: translateY(-50%) scale(1.08);
+        }
+        .carousel-btn.prev { left: 20px; }
+        .carousel-btn.next { right: 20px; }
+
+        /* Indicadores */
+        .carousel-indicators-custom {
+            position: absolute;
+            bottom: 20px; left: 50%;
+            transform: translateX(-50%);
+            display: flex; gap: 8px;
+            z-index: 20;
+        }
+        .carousel-indicators-custom button {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.45);
+            border: none; cursor: pointer;
+            transition: all 0.3s;
+            padding: 0;
+        }
+        .carousel-indicators-custom button.active {
+            width: 24px;
+            border-radius: 4px;
+            background: #fff;
+        }
+
+        /* ─── Quick-access cards ─── */
+        .quick-section {
+            padding: 40px 40px 20px;
+        }
+        .quick-label {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--blue);
+            margin-bottom: 18px;
+        }
+        .quick-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 16px;
+        }
+        .quick-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 24px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 14px;
+            text-decoration: none;
+            color: var(--text-primary);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 2px 14px rgba(0,0,0,0.05);
+            transition: all 0.28s ease;
+            opacity: 0;
+            transform: translateY(18px);
+        }
+        .quick-card.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        .quick-card:hover {
+            border-color: var(--border-hover);
+            transform: translateY(-4px);
+            box-shadow: 0 12px 36px rgba(25,135,194,0.12);
+            color: var(--text-primary);
+        }
+        .qc-icon {
+            width: 46px; height: 46px;
+            border-radius: 13px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px;
+        }
+        .qc-blue  { background: rgba(25,135,194,0.12); color: var(--blue); }
+        .qc-green { background: rgba(24,184,20,0.11);  color: var(--green); }
+        .qc-red   { background: rgba(229,62,62,0.10);  color: var(--danger); }
+        .qc-amber { background: rgba(214,158,46,0.12); color: #b7791f; }
+
+        .quick-card h4 {
+            font-family: 'Sora', sans-serif;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        .quick-card span {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        /* ─── Footer ─── */
+        .footer {
+            margin-top: auto;
+            border-top: 1px solid var(--border);
+            margin-left: 40px; margin-right: 40px;
+            padding: 24px 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .footer-brand {
+            font-family: 'Sora', sans-serif;
+            font-size: 14px; font-weight: 700;
+            background: linear-gradient(90deg, var(--blue), var(--green));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .footer p { font-size: 12px; color: var(--text-muted); }
+        .footer a { font-size: 12px; color: var(--blue); text-decoration: none; }
+        .footer a:hover { text-decoration: underline; }
+
+        /* ─── Back to top ─── */
+        .back-top {
+            position: fixed; bottom: 26px; right: 26px;
+            width: 42px; height: 42px;
+            background: linear-gradient(135deg, var(--blue), var(--green));
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            color: #fff; font-size: 15px;
+            text-decoration: none;
+            box-shadow: 0 4px 18px var(--blue-glow);
+            z-index: 300;
+            opacity: 0; pointer-events: none;
+            transition: all 0.3s;
+        }
+        .back-top.show { opacity:1; pointer-events: all; }
+        .back-top:hover { transform: translateY(-3px); color: #fff; }
+
+        /* ─── Scrollbar ─── */
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: #eef0f5; }
+        ::-webkit-scrollbar-thumb { background: #c8d0dc; border-radius: 10px; }
+
+        /* ─── Responsive ─── */
+        @media (max-width: 768px) {
+            .sidebar { display: none; }
+            .topbar  { left: 0; }
+            .main    { margin-left: 0; }
+            .quick-section { padding: 28px 16px 16px; }
+            .footer  { margin: 0 16px; }
+            .carousel-slide { height: 320px; }
+            .slide-caption  { left: 24px; bottom: 40px; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════
+     SIDEBAR
+══════════════════════════════════ -->
+<aside class="sidebar" id="sidebar">
+    <!-- Botón toggle -->
+    <button class="sidebar-toggle" id="sidebarToggle" title="Expandir/Colapsar menú">
+        <i class="fas fa-chevron-right"></i>
+    </button>
+    <!-- Logo -->
+    <div class="sidebar-logo">
+        <img src="img/escsinfon.png" alt="Logo Logisterra">
+        <span class="sidebar-logo-text">Logisterra</span>
+    </div>
+    <nav class="nav-links">
+        
+        <a href="lgadd.html"       class="nav-link"><i class="fa fa-user-plus"></i>  <span>Agregar</span></a>
+		<a href="lgpayment.html"   class="nav-link"><i class="fa fa-credit-card"></i><span>Pagos</span></a>
+        <a href="lghistory.html"   class="nav-link"><i class="fa fa-clock-rotate-left"></i><span>Historial</span></a>
+        <a href="lgcustomers.html" class="nav-link"><i class="fa fa-users"></i>      <span>Usuarios</span></a>
+		<a href="lgregistroadmin.html" class="nav-item nav-link" ><i class="fa fa-user-plus me-2" ></i><span>Registro</span></a>
+        <a href="lgtrash.html" class="nav-item nav-link" ><i class="fas fa-truck me-2"></i><span>Servicios</span></a>
+        <a href="lgmessage.html"   class="nav-link"><i class="fa fa-comment-dots"></i><span>Enviar Msg</span></a>
+    </nav>
+    <div class="sidebar-bottom">
+        <a href="lglogout.php" class="nav-link danger">
+            <i class="fas fa-arrow-right-from-bracket"></i>
+            <span>Cerrar sesión</span>
+        </a>
+    </div>
+</aside>
+
+<!-- ══════════════════════════════════
+     TOPBAR
+══════════════════════════════════ -->
+<header class="topbar" id="topbar">
+    <div class="topbar-brand">
+        <img src="img/logisterra1.png" alt="Logo Logisterra" style="width: 180px;">
+        <span class="topbar-brand-text"></span>
+    </div>
+    <div class="topbar-divider"></div>
+    <span class="topbar-page">Panel Principal</span>
+    <div class="topbar-right">
+        <div class="topbar-avatar">
+            <?php echo isset($_SESSION['nombre']) ? strtoupper(substr($_SESSION['nombre'],0,1)) : 'U'; ?>
+        </div>
+        <a href="lglogout.php" class="btn-logout">
+            <i class="fas fa-arrow-right-from-bracket"></i> Salir
+        </a>
+    </div>
+</header>
+
+<!-- ══════════════════════════════════
+     MAIN
+══════════════════════════════════ -->
+<main class="main">
+
+    <!-- Carrusel  ✅ Bootstrap 5: data-bs-* -->
+    <div class="carousel-wrap">
+        <div id="heroCarousel" class="hero-carousel carousel slide" data-bs-ride="carousel" data-bs-interval="5000">
+
+            <!-- Indicadores -->
+            <div class="carousel-indicators-custom">
+                <button class="active" data-bs-target="#heroCarousel" data-bs-slide-to="0"></button>
+                <button              data-bs-target="#heroCarousel" data-bs-slide-to="1"></button>
+                <button              data-bs-target="#heroCarousel" data-bs-slide-to="2"></button>
+            </div>
+
+            <div class="carousel-inner">
+
+                <div class="carousel-item active">
+                    <div class="carousel-slide">
+                        <div class="bg" style="background-image:url('slides/pluma1.jpg')"></div>
+                        <div class="slide-caption">
+                            <div class="pill"><i class="fas fa-circle" style="font-size:7px"></i> Control de acceso</div>
+                            <h2>Acceso inteligente<br>a tu fraccionamiento</h2>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="carousel-item">
+                    <div class="carousel-slide">
+                        <div class="bg" style="background-image:url('slides/nvocctv.jpg')"></div>
+                        <div class="slide-caption">
+                            <div class="pill"><i class="fas fa-circle" style="font-size:7px"></i> Videovigilancia</div>
+                            <h2>Monitoreo en<br>tiempo real 24/7</h2>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="carousel-item">
+                    <div class="carousel-slide">
+                        <div class="bg" style="background-image:url('slides/cerca2.jpg')"></div>
+                        <div class="slide-caption">
+                            <div class="pill"><i class="fas fa-circle" style="font-size:7px"></i> Seguridad perimetral</div>
+                            <h2>Cercas electrificadas<br>de última generación</h2>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="carousel-item">
+                    <div class="carousel-slide">
+                        <div class="bg" style="background-image:url('slides/MovilApp01.jpg')"></div>
+                        <div class="slide-caption">
+                            <div class="pill"><i class="fas fa-circle" style="font-size:7px"></i> MovilApp</div>
+                            <h2>digitall MovilApp<br>de última generación</h2>
+                        </div>
+                    </div>
+                </div>
+				<div class="carousel-item">
+                    <div class="carousel-slide">
+                        <div class="bg" style="background-image:url('slides/MovilApp01.jpg')"></div>
+                        <div class="slide-caption">
+                            <div class="pill"><i class="fas fa-circle" style="font-size:7px"></i> MovilApp</div>
+                            <h2>digitall MovilApp<br>de última generación</h2>
+                        </div>
+                    </div>
+                </div>
+				
+            </div><!-- /carousel-inner -->
+
+            <!-- ✅ CORRECCIÓN 5: data-bs-slide en lugar de data-slide -->
+            <a class="carousel-btn prev" href="#heroCarousel" data-bs-slide="prev">
+                <i class="fas fa-chevron-left"></i>
+            </a>
+            <a class="carousel-btn next" href="#heroCarousel" data-bs-slide="next">
+                <i class="fas fa-chevron-right"></i>
+            </a>
+
+        </div>
+    </div>
+
+    <!-- Accesos rápidos -->
+    <section class="quick-section">
+        <div class="quick-label">Acceso rápido</div>
+        <div class="quick-grid">
+
+            <a href="lgadd.html" class="quick-card">
+                <div class="qc-icon qc-blue"><i class="fas fa-user-plus"></i></div>
+                <h4>Agregar</h4>
+                <span>Nuevo registro</span>
+            </a>
+
+            <a href="lgpayment.html" class="quick-card">
+                <div class="qc-icon qc-green"><i class="fas fa-credit-card"></i></div>
+                <h4>Pagos</h4>
+                <span>Gestionar cobros</span>
+            </a>
+
+            <a href="lghistory.html" class="quick-card">
+                <div class="qc-icon qc-amber"><i class="fas fa-clock-rotate-left"></i></div>
+                <h4>Historial</h4>
+                <span>Ver registros</span>
+            </a>
+
+            <a href="lgcustomers.html" class="quick-card">
+                <div class="qc-icon qc-blue"><i class="fas fa-users"></i></div>
+                <h4>Usuarios</h4>
+                <span>Lista de clientes</span>
+            </a>
+
+            <a href="lgmessage.html" class="quick-card">
+                <div class="qc-icon qc-green"><i class="fas fa-comment-dots"></i></div>
+                <h4>Mensajes</h4>
+                <span>Enviar notificación</span>
+            </a>
+
+            <a href="lglogout.php" class="quick-card">
+                <div class="qc-icon qc-red"><i class="fas fa-arrow-right-from-bracket"></i></div>
+                <h4>Salir</h4>
+                <span>Cerrar sesión</span>
+            </a>
+
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="footer">
+             <div class="sidebar-logo">
+        <img src="img/logisterra1.png" alt="Logo Logisterra" style="width: 180px;">
+        <span class="sidebar-logo-text">Logisterra</span>
+    </div>
+        <p>© <?php echo date('Y'); ?> Logisterra · Panel de administración</p>
+    </footer>
+
+</main>
+
+<!-- Back to top -->
+<a href="#" class="back-top" id="backTop"><i class="fas fa-arrow-up"></i></a>
+
+<!-- ✅ CORRECCIÓN 6: Solo UN jQuery, solo Bootstrap 5, sin librerías duplicadas -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+    // Toggle sidebar
+    const sidebar    = document.getElementById('sidebar');
+    const topbar     = document.getElementById('topbar');
+    const mainEl     = document.querySelector('.main');
+    const toggleBtn  = document.getElementById('sidebarToggle');
+
+    toggleBtn.addEventListener('click', () => {
+        const expanded = sidebar.classList.toggle('expanded');
+        topbar.classList.toggle('shifted', expanded);
+        mainEl.style.marginLeft = expanded ? 'var(--sidebar-open)' : 'var(--sidebar-w)';
+    });
+
+    // Back to top
+    const backTop = document.getElementById('backTop');
+    window.addEventListener('scroll', () => {
+        backTop.classList.toggle('show', window.scrollY > 200);
+    });
+
+    // Animación de entrada en quick-cards
+    const cards = document.querySelectorAll('.quick-card');
+    const obs = new IntersectionObserver((entries) => {
+        entries.forEach((e, i) => {
+            if (e.isIntersecting) {
+                setTimeout(() => e.target.classList.add('visible'), i * 70);
+                obs.unobserve(e.target);
+            }
+        });
+    }, { threshold: 0.1 });
+    cards.forEach(c => obs.observe(c));
+
+    // Sincronizar indicadores personalizados con el carrusel de Bootstrap
+    const carousel = document.getElementById('heroCarousel');
+    const indicators = document.querySelectorAll('.carousel-indicators-custom button');
+    carousel.addEventListener('slide.bs.carousel', e => {
+        indicators.forEach(b => b.classList.remove('active'));
+        indicators[e.to].classList.add('active');
+    });
+</script>
+
+</body>
+</html>

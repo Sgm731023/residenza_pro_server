@@ -1,0 +1,9 @@
+vendor/
+config/dbsec.php
+config/stripesec.php
+*.log
+System Volume Information/
+webhook_log.txt
+clave_servicio.txt
+fecha_corte.txt
+backup.sql

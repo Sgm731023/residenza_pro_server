@@ -1,0 +1,387 @@
+<?php
+// ══════════════════════════════════════════════
+//  PHP DEFENSIVO
+// ══════════════════════════════════════════════
+session_start();
+ini_set('display_errors', 0);
+error_reporting(0);
+date_default_timezone_set("America/Mexico_City");
+
+// ✅ Verificar sesión — solo admins pueden generar códigos
+if (!isset($_SESSION['Id'])) {
+    header("Location: start.php");
+    exit();
+}
+
+// ✅ Credenciales en archivo externo
+$db_ok = false;
+$conn  = null;
+if (file_exists('config/dbsec.php')) {
+    include 'config/dbsec.php';
+    $conn = @new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
+    if (!$conn->connect_error) $db_ok = true;
+}
+
+// ── Generar código y guardarlo ──
+$codigo          = "";
+$fecha_expiracion = "";
+$error_msg       = "";
+
+if ($db_ok) {
+    // ✅ Código aleatorio seguro
+    $codigo           = bin2hex(random_bytes(4));
+    $fecha_expiracion = date('Y-m-d H:i:s', strtotime('+3 hours'));
+
+    // ✅ Prepared statement — sin SQL injection
+    $stmt = $conn->prepare("INSERT INTO codigoregistro (codigo, fecha_expiracion) VALUES (?, ?)");
+    $stmt->bind_param("ss", $codigo, $fecha_expiracion);
+    if (!$stmt->execute()) {
+        $error_msg = "Error al guardar el código.";
+        $codigo    = "";
+    }
+    $conn->close();
+} else {
+    $error_msg = "Sin conexión a base de datos.";
+}
+
+// Formato legible de expiración
+$exp_formato = $fecha_expiracion
+    ? date('d/m/Y \a \l\a\s H:i', strtotime($fecha_expiracion))
+    : '';
+?>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>Generar Código – Logisterra</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="img/escsinfon.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700&family=DM+Sans:wght@300;400;500&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg:        #f2f4f8;
+            --card:      rgba(255,255,255,0.92);
+            --border:    rgba(0,0,0,0.08);
+            --blue:      #1987C2;
+            --blue-lt:   #1572a8;
+            --blue-glow: rgba(25,135,194,0.22);
+            --green:     #18b814;
+            --green-glow:rgba(24,184,20,0.20);
+            --danger:    #e53e3e;
+            --amber:     #d97706;
+            --t1:        #0d1117;
+            --t2:        #4a5568;
+            --tm:        #9aa3b0;
+            --r:         22px;
+            --rs:        12px;
+        }
+
+        *,*::before,*::after { margin:0; padding:0; box-sizing:border-box }
+        html { scroll-behavior:smooth }
+
+        body {
+            font-family:'DM Sans',sans-serif;
+            background:var(--bg); color:var(--t1);
+            min-height:100vh;
+            display:flex; align-items:center; justify-content:center;
+            padding:24px 16px;
+        }
+
+        /* Blobs decorativos */
+        body::before {
+            content:''; position:fixed; top:-150px; left:-150px;
+            width:500px; height:500px;
+            background:radial-gradient(circle,rgba(25,135,194,0.11) 0%,transparent 65%);
+            border-radius:50%; pointer-events:none; z-index:0;
+            animation:b1 18s ease-in-out infinite alternate;
+        }
+        body::after {
+            content:''; position:fixed; bottom:-120px; right:-100px;
+            width:400px; height:400px;
+            background:radial-gradient(circle,rgba(24,184,20,0.08) 0%,transparent 65%);
+            border-radius:50%; pointer-events:none; z-index:0;
+            animation:b2 22s ease-in-out infinite alternate;
+        }
+        @keyframes b1 { from{transform:translate(0,0)} to{transform:translate(40px,30px)} }
+        @keyframes b2 { from{transform:translate(0,0)} to{transform:translate(-30px,-20px)} }
+
+        /* ── Wrapper ── */
+        .wrapper {
+            width:100%; max-width:440px;
+            position:relative; z-index:1;
+            animation:fadeUp 0.5s ease both;
+        }
+        @keyframes fadeUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+
+        /* ── Card ── */
+        .card {
+            background:var(--card);
+            border:1px solid var(--border);
+            border-radius:var(--r);
+            box-shadow:0 10px 48px rgba(0,0,0,0.10);
+            backdrop-filter:blur(16px);
+            overflow:hidden;
+        }
+
+        /* Header */
+        .card-header {
+            padding:28px 32px 22px;
+            border-bottom:1px solid var(--border);
+            display:flex; align-items:center; gap:14px;
+        }
+        .header-icon {
+            width:46px; height:46px; border-radius:14px; flex-shrink:0;
+            background:linear-gradient(135deg,var(--blue),var(--blue-lt));
+            display:flex; align-items:center; justify-content:center;
+            font-size:20px; color:#fff;
+            box-shadow:0 4px 16px var(--blue-glow);
+        }
+        .header-txt h2 {
+            font-family:'Sora',sans-serif; font-size:18px; font-weight:700;
+        }
+        .header-txt p { font-size:12.5px; color:var(--tm); margin-top:2px }
+
+        /* Body */
+        .card-body { padding:28px 32px }
+
+        /* Error state */
+        .error-box {
+            display:flex; align-items:center; gap:12px;
+            background:rgba(229,62,62,0.09); border:1px solid rgba(229,62,62,0.22);
+            border-radius:var(--rs); padding:16px 18px; margin-bottom:24px;
+            font-size:13.5px; color:#9b2020;
+        }
+        .error-box i { font-size:18px; flex-shrink:0; color:var(--danger) }
+
+        /* Código display */
+        .code-section { margin-bottom:24px }
+        .code-label {
+            font-size:11px; font-weight:700; letter-spacing:1.8px;
+            text-transform:uppercase; color:var(--blue); margin-bottom:10px;
+        }
+        .code-box {
+            background:linear-gradient(135deg,rgba(25,135,194,0.06),rgba(24,184,20,0.04));
+            border:1.5px solid rgba(25,135,194,0.22);
+            border-radius:var(--rs); padding:20px 24px;
+            display:flex; align-items:center; justify-content:space-between;
+            gap:12px; cursor:pointer; transition:all 0.2s;
+            position:relative; overflow:hidden;
+        }
+        .code-box::before {
+            content:''; position:absolute; inset:0;
+            background:linear-gradient(90deg,transparent,rgba(255,255,255,0.5),transparent);
+            transform:translateX(-100%);
+            transition:transform 0.5s;
+        }
+        .code-box:hover { border-color:rgba(25,135,194,0.45); }
+        .code-box:hover::before { transform:translateX(100%) }
+        .code-value {
+            font-family:'JetBrains Mono',monospace;
+            font-size:28px; font-weight:600;
+            letter-spacing:4px; color:var(--t1);
+            user-select:all;
+        }
+        .copy-hint {
+            font-size:12px; color:var(--tm); white-space:nowrap;
+            display:flex; flex-direction:column; align-items:center; gap:4px;
+        }
+        .copy-hint i { font-size:18px; color:var(--blue) }
+
+        /* Expiración */
+        .exp-box {
+            display:flex; align-items:center; gap:10px;
+            background:rgba(217,119,6,0.08); border:1px solid rgba(217,119,6,0.20);
+            border-radius:var(--rs); padding:12px 16px; margin-bottom:24px;
+        }
+        .exp-box i { color:var(--amber); flex-shrink:0; font-size:15px }
+        .exp-box span { font-size:13px; color:#92400e }
+        .exp-box strong { font-weight:700 }
+
+        /* Info */
+        .info-box {
+            display:flex; align-items:flex-start; gap:10px;
+            background:rgba(25,135,194,0.07); border:1px solid rgba(25,135,194,0.18);
+            border-radius:var(--rs); padding:12px 16px; margin-bottom:24px;
+            font-size:12.5px; color:var(--blue); line-height:1.5;
+        }
+        .info-box i { flex-shrink:0; margin-top:1px }
+
+        /* Botones */
+        .btn-row { display:flex; flex-direction:column; gap:10px }
+        .btn {
+            width:100%; padding:13px;
+            border-radius:var(--rs); border:none;
+            font-family:'DM Sans',sans-serif; font-size:14px; font-weight:700;
+            cursor:pointer; transition:all 0.22s;
+            display:flex; align-items:center; justify-content:center; gap:9px;
+        }
+        .btn-primary {
+            background:linear-gradient(135deg,var(--blue),var(--blue-lt));
+            color:#fff; box-shadow:0 4px 18px var(--blue-glow);
+        }
+        .btn-primary:hover { transform:translateY(-2px); box-shadow:0 8px 26px var(--blue-glow) }
+        .btn-secondary {
+            background:rgba(0,0,0,0.05); color:var(--t2);
+            border:1px solid var(--border);
+        }
+        .btn-secondary:hover { background:rgba(0,0,0,0.09) }
+        .btn-green {
+            background:linear-gradient(135deg,var(--green),#14a011);
+            color:#fff; box-shadow:0 4px 16px var(--green-glow);
+        }
+        .btn-green:hover { transform:translateY(-2px); box-shadow:0 8px 24px var(--green-glow) }
+
+        /* Toast */
+        .toast {
+            position:fixed; top:24px; left:50%; transform:translateX(-50%) translateY(-10px);
+            background:rgba(24,184,20,0.92); color:#fff;
+            padding:10px 22px; border-radius:50px;
+            font-size:13.5px; font-weight:600;
+            backdrop-filter:blur(10px);
+            box-shadow:0 4px 20px var(--green-glow);
+            z-index:999; opacity:0; pointer-events:none;
+            transition:all 0.3s cubic-bezier(0.4,0,0.2,1);
+        }
+        .toast.show {
+            opacity:1; transform:translateX(-50%) translateY(0);
+        }
+
+        /* Footer */
+        .card-footer {
+            padding:16px 32px;
+            border-top:1px solid var(--border);
+            display:flex; align-items:center; justify-content:center; gap:8px;
+        }
+        .card-footer img { height:22px; width:auto; object-fit:contain }
+        .card-footer span { font-family:'Sora',sans-serif; font-size:12px; font-weight:600; color:var(--tm) }
+
+        ::-webkit-scrollbar { width:5px }
+        ::-webkit-scrollbar-track { background:#eef0f5 }
+        ::-webkit-scrollbar-thumb { background:#c8d0dc; border-radius:10px }
+    </style>
+</head>
+<body>
+
+<!-- Toast de copiado -->
+<div class="toast" id="toast"><i class="fas fa-check" style="margin-right:7px"></i>Código copiado</div>
+
+<div class="wrapper">
+    <div class="card">
+
+        <!-- Header -->
+        <div class="card-header">
+            <div class="header-icon"><i class="fas fa-key"></i></div>
+            <div class="header-txt">
+                <h2>Código de registro</h2>
+                <p>Comparte este código con el nuevo administrador</p>
+            </div>
+        </div>
+
+        <!-- Body -->
+        <div class="card-body">
+
+            <?php if ($error_msg): ?>
+            <!-- Estado de error -->
+            <div class="error-box">
+                <i class="fas fa-circle-xmark"></i>
+                <div>
+                    <strong>Error al generar el código</strong><br>
+                    <?php echo htmlspecialchars($error_msg); ?>
+                </div>
+            </div>
+            <div class="btn-row">
+                <button class="btn btn-primary" onclick="window.location.reload()">
+                    <i class="fas fa-rotate-right"></i> Intentar nuevamente
+                </button>
+                <a href="dashboard.php" style="text-decoration:none">
+                    <button class="btn btn-secondary" style="width:100%">
+                        <i class="fas fa-house"></i> Volver al inicio
+                    </button>
+                </a>
+            </div>
+
+            <?php else: ?>
+            <!-- Código generado -->
+            <div class="code-section">
+                <div class="code-label">Código generado</div>
+                <div class="code-box" onclick="copiar()" title="Clic para copiar">
+                    <span class="code-value" id="codigoBox"><?php echo htmlspecialchars($codigo); ?></span>
+                    <div class="copy-hint">
+                        <i class="fas fa-copy"></i>
+                        <span>Copiar</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Expiración -->
+            <div class="exp-box">
+                <i class="fas fa-clock"></i>
+                <span>Válido hasta: <strong><?php echo htmlspecialchars($exp_formato); ?></strong> (3 horas)</span>
+            </div>
+
+            <!-- Info -->
+            <div class="info-box">
+                <i class="fas fa-circle-info"></i>
+                <span>Este código es de un solo uso. Una vez utilizado para registrar un administrador, quedará invalidado automáticamente.</span>
+            </div>
+
+            <!-- Botones -->
+            <div class="btn-row">
+                <button class="btn btn-green" onclick="copiar()">
+                    <i class="fas fa-copy"></i> Copiar código
+                </button>
+                <button class="btn btn-primary" onclick="window.location.reload()">
+                    <i class="fas fa-rotate-right"></i> Generar nuevo código
+                </button>
+                <a href="dashboard.php" style="text-decoration:none">
+                    <button class="btn btn-secondary" style="width:100%">
+                        <i class="fas fa-house"></i> Volver al inicio
+                    </button>
+                </a>
+            </div>
+            <?php endif; ?>
+
+        </div>
+
+        <!-- Footer de la card -->
+        <div class="card-footer">
+            <img src="img/escsinfon.png" alt="Logo">
+            <span>Logisterra · Panel de administración</span>
+        </div>
+
+    </div>
+</div>
+
+<script>
+function copiar() {
+    const codigo = document.getElementById('codigoBox')?.innerText;
+    if (!codigo) return;
+
+    navigator.clipboard.writeText(codigo).then(() => {
+        const toast = document.getElementById('toast');
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2200);
+    }).catch(() => {
+        // Fallback para navegadores sin clipboard API
+        const ta = document.createElement('textarea');
+        ta.value = codigo;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        const toast = document.getElementById('toast');
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2200);
+    });
+}
+</script>
+
+</body>
+</html>

@@ -1,0 +1,225 @@
+<?php
+session_start();
+require_once '/var/www/html/subdominios_a_url.php';
+
+// admin_basura.php - VERSIÓN CON DEPURACIÓN
+$config_file = '/home/digitallcuu/config_basura.json';
+
+// Verificar permisos de escritura
+$message = '';
+$debug_info = '';
+
+// Verificar si el archivo existe y es escribible
+if (file_exists($config_file)) {
+    $debug_info .= "✅ Archivo existe: " . $config_file . "<br>";
+    $debug_info .= "🔐 Permisos del archivo: " . substr(sprintf('%o', fileperms($config_file)), -6) . "<br>";
+    $debug_info .= "📝 ¿Se puede escribir? " . (is_writable($config_file) ? "✅ Sí" : "❌ No") . "<br>";
+    
+    // Cargar configuración actual
+    $config_content = file_get_contents($config_file);
+    $config = json_decode($config_content, true);
+    if (json_last_error() !== JSON_ERROR_NONE) {
+        $debug_info .= "❌ Error JSON: " . json_last_error_msg() . "<br>";
+    }
+} else {
+    $debug_info .= "❌ Archivo NO existe: " . $config_file . "<br>";
+    // Configuración por defecto
+    $config = [
+        'clave_basura' => '085236',
+        'dias_permitidos' => ['Monday', 'Tuesday', 'Wednesday', 'Friday'],
+        'hora_inicio' => '09:00:00',
+        'hora_fin' => '21:00:00'
+        'enviar_acceso_principal' => false,
+        'soy_admin_acceso_principal' => false
+
+    ];
+}
+
+// Verificar permisos del directorio
+$directory = dirname($config_file);
+$debug_info .= "<br>📁 Directorio: " . $directory . "<br>";
+$debug_info .= "🔐 Permisos del directorio: " . substr(sprintf('%o', fileperms($directory)), -6) . "<br>";
+$debug_info .= "📝 ¿Se puede escribir en el directorio? " . (is_writable($directory) ? "✅ Sí" : "❌ No") . "<br>";
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $debug_info .= "<br>🔄 Procesando POST...<br>";
+    
+    // Validar y actualizar configuración
+    $config['clave_basura'] = trim($_POST['clave_basura']);
+    $config['dias_permitidos'] = $_POST['dias_permitidos'];
+    $config['hora_inicio'] = $_POST['hora_inicio'] . ':00';
+    $config['hora_fin'] = $_POST['hora_fin'] . ':00';
+        
+    // Convertir a JSON
+    $json_data = json_encode($config, JSON_PRETTY_PRINT);
+    $debug_info .= "📄 JSON generado: " . (strlen($json_data) > 0 ? "✅ " . strlen($json_data) . " bytes" : "❌ Vacío") . "<br>";
+    
+    // Intentar guardar
+    $result = file_put_contents($config_file, $json_data);
+    $debug_info .= "💾 Resultado de file_put_contents: " . ($result !== false ? "✅ " . $result . " bytes escritos" : "❌ Falló") . "<br>";
+    
+    if ($result !== false) {
+        $message = '<div style="color: green; padding: 10px; margin: 10px 0; border: 1px solid green;">✅ Configuración actualizada correctamente</div>';
+        
+        // Verificar que se guardó correctamente
+        if (file_exists($config_file)) {
+            $saved_content = file_get_contents($config_file);
+            $saved_config = json_decode($saved_content, true);
+            if (json_last_error() === JSON_ERROR_NONE && $saved_config['clave_basura'] === $config['clave_basura']) {
+                $debug_info .= "✅ Verificación: Los datos se guardaron correctamente<br>";
+            } else {
+                $debug_info .= "❌ Verificación: Los datos NO se guardaron correctamente<br>";
+            }
+        }
+    } else {
+        $error = error_get_last();
+        $debug_info .= "❌ Error: " . $error['message'] . "<br>";
+        $message = '<div style="color: red; padding: 10px; margin: 10px 0; border: 1px solid red;">❌ Error al guardar la configuración: ' . $error['message'] . '</div>';
+    }
+}
+?>
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Configuración Recolección de Basura</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input[type="text"], input[type="time"] { 
+            padding: 8px; 
+            width: 200px; 
+            border: 1px solid #ccc; 
+            border-radius: 4px; 
+        }
+        .checkbox-group { margin: 10px 0; }
+        .checkbox-group label { 
+            display: inline-block; 
+            margin-right: 15px; 
+            font-weight: normal; 
+        }
+        button { 
+            background-color: #4CAF50; 
+            color: white; 
+            padding: 10px 20px; 
+            border: none; 
+            border-radius: 4px; 
+            cursor: pointer; 
+        }
+        button:hover { background-color: #45a049; }
+        .debug { 
+            background-color: #f8f8f8; 
+            padding: 15px; 
+            margin: 20px 0; 
+            border: 1px solid #ddd; 
+            font-family: monospace; 
+            font-size: 12px; 
+        }
+
+
+        button.moderno {
+      margin-top: 10px;
+      padding: 10px 68px;
+      background-color: #007BFF;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: background-color 0.3s ease;
+    }
+    button.moderno:hover {
+      background-color: #0056b3;
+    }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>⚙️ Configuración Recolección de Basura</h1>
+        
+        <?php echo $message; ?>
+        
+        <form method="post">
+            <div class="form-group">
+                <label for="clave_basura">Clave de Basura:</label>
+                <input type="text" id="clave_basura" name="clave_basura" 
+                       value="<?php echo htmlspecialchars($config['clave_basura']); ?>" 
+                       maxlength="6" required>
+            </div>
+
+            <div class="form-group">
+                <label>Días Permitidos:</label>
+                <div class="checkbox-group">
+                    <?php
+                    $dias_semana = [
+                        'Monday' => 'Lunes',
+                        'Tuesday' => 'Martes', 
+                        'Wednesday' => 'Miércoles',
+                        'Thursday' => 'Jueves',
+                        'Friday' => 'Viernes',
+                        'Saturday' => 'Sábado',
+                        'Sunday' => 'Domingo'
+                    ];
+                    
+                    foreach ($dias_semana as $key => $value): 
+                        $checked = in_array($key, $config['dias_permitidos']) ? 'checked' : '';
+                    ?>
+                        <label>
+                            <input type="checkbox" name="dias_permitidos[]" 
+                                   value="<?php echo $key; ?>" <?php echo $checked; ?>>
+                            <?php echo $value; ?>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="hora_inicio">Hora Inicio:</label>
+                <input type="time" id="hora_inicio" name="hora_inicio" 
+                       value="<?php echo substr($config['hora_inicio'], 0, 5); ?>" required>
+            </div>
+
+            <div class="form-group">
+                <label for="hora_fin">Hora Fin:</label>
+                <input type="time" id="hora_fin" name="hora_fin" 
+                       value="<?php echo substr($config['hora_fin'], 0, 5); ?>" required>
+            </div>
+
+            <button type="submit">💾 Guardar Configuración</button>
+            
+        </form>
+            
+            <button type="button" class="moderno" onclick="window.location.href='<?php echo generar_url('dashboard.php'); ?>'">
+    <i></i>🏠   Inicio
+  </button>
+
+
+           
+
+            
+        <!-- Información de depuración -->
+        <!--div class="debug">
+            <h3>🔧 Información de Depuración:</h3>
+            <?php echo $debug_info; ?>
+        </div-->
+        
+        <div style="margin-top: 20px; padding: 10px; background-color: #f5f5f5;">
+            <h3>📊 Configuración Actual:</h3>
+            <p><strong>Clave:</strong> <?php echo htmlspecialchars($config['clave_basura']); ?></p>
+            <p><strong>Días:</strong> <?php echo implode(', ', array_map(function($dia) use ($dias_semana) {
+                return $dias_semana[$dia];
+            }, $config['dias_permitidos'])); ?></p>
+            <p><strong>Horario:</strong> <?php echo substr($config['hora_inicio'], 0, 5); ?> - <?php echo substr($config['hora_fin'], 0, 5); ?></p>
+        </div>
+    </div>
+</body>
+</html>

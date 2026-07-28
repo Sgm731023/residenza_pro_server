@@ -1,0 +1,625 @@
+<?php
+// ══════════════════════════════════════════════
+//  PHP DEFENSIVO
+// ══════════════════════════════════════════════
+session_start();
+ini_set('display_errors', 0);
+error_reporting(0);
+date_default_timezone_set("America/Mexico_City");
+
+// ✅ Verificar sesión primero
+if (!isset($_SESSION['Id'])) {
+    header("Location: start.php");
+    exit();
+}
+
+// ✅ Credenciales en archivo externo
+$db_ok = false;
+$conn  = null;
+if (file_exists('config/dbsec.php')) {
+    include 'config/dbsec.php';
+    $conn = @new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
+    if (!$conn->connect_error) $db_ok = true;
+}
+
+// ── Variables por defecto ──
+$nombre_usuario = $_SESSION['nombre_usuario'] ?? '';
+$usuarios       = [];
+$flash_msg      = "";
+$flash_type     = "info";
+
+// ── Leer datos de BD ──
+if ($db_ok) {
+    // Nombre del admin logueado
+    if (empty($nombre_usuario)) {
+        $stmt = $conn->prepare("SELECT nombre FROM administrador WHERE Id = ?");
+        $stmt->bind_param("i", $_SESSION['Id']);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        if ($res->num_rows > 0) {
+            $nombre_usuario = $res->fetch_assoc()['nombre'];
+            $_SESSION['nombre_usuario'] = $nombre_usuario;
+        }
+    }
+
+    // Lista de usuarios para envío individual
+    $res_u = $conn->query("SELECT Id, nombre FROM usuarios ORDER BY nombre ASC");
+    if ($res_u) {
+        while ($row = $res_u->fetch_assoc()) $usuarios[] = $row;
+    }
+}
+
+// ══════════════════════════════════════════════
+//  PROCESAR ENVÍO DE MENSAJE
+// ══════════════════════════════════════════════
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['enviar'])) {
+
+    $mensaje    = trim($_POST['mensaje']    ?? '');
+    $tipo_envio = trim($_POST['tipo_envio'] ?? 'todos');
+
+    if (empty($mensaje)) {
+        $_SESSION['flash_msg']  = "El mensaje no puede estar vacío.";
+        $_SESSION['flash_type'] = "warning";
+        header("Location: " . strtok($_SERVER['REQUEST_URI'], '?'));
+        exit();
+    }
+
+    $postData = [
+        'mensaje'           => $mensaje,
+        'tipo_envio'        => $tipo_envio,
+        'fecha_vencimiento' => date('Y-m-d H:i:s', strtotime('+1 days')),
+        'remitente'         => $nombre_usuario,
+        'fecha'             => date('Y-m-d H:i:s'),
+    ];
+
+    if ($tipo_envio === 'individual' && !empty($_POST['usuario_id'])) {
+        $postData['usuario_id'] = (int)$_POST['usuario_id'];
+    }
+
+    // ✅ URL de la API desde sesión o config — no hardcodeada con nombre del residencial
+    $api_base = $_SESSION['subdominio']
+        ? "https://{$_SESSION['subdominio']}.logisterra.com.mx"
+        : (defined('API_NOTIF_URL') ? API_NOTIF_URL : '');
+
+    $api_url = $api_base . "/enviar_mensaje";
+
+    $ch = curl_init($api_url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => http_build_query($postData),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 10,
+    ]);
+    $response  = curl_exec($ch);
+    $curl_err  = curl_error($ch);
+    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($curl_err) {
+        $_SESSION['flash_msg']  = "Error de conexión al enviar el mensaje.";
+        $_SESSION['flash_type'] = "error";
+    } elseif ($http_code === 200) {
+        $_SESSION['flash_msg']  = "¡Mensaje enviado correctamente a " . ($tipo_envio === 'todos' ? 'todos los residentes' : 'el usuario seleccionado') . "!";
+        $_SESSION['flash_type'] = "success";
+    } else {
+        $_SESSION['flash_msg']  = "Error al enviar el mensaje (código $http_code). Intenta nuevamente.";
+        $_SESSION['flash_type'] = "error";
+    }
+
+    // ✅ Post-Redirect-Get — nunca echo antes del HTML
+    header("Location: " . strtok($_SERVER['REQUEST_URI'], '?'));
+    exit();
+}
+
+// ── Cerrar BD ──
+if ($conn) $conn->close();
+
+// ── Leer mensajes flash ──
+if (isset($_SESSION['flash_msg'])) {
+    $flash_msg  = addslashes($_SESSION['flash_msg']);
+    $flash_type = $_SESSION['flash_type'] ?? 'info';
+    unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
+}
+?>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>Enviar Mensaje – Logisterra</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="img/escsinfon.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg:        #f2f4f8;
+            --card:      rgba(255,255,255,0.90);
+            --border:    rgba(0,0,0,0.08);
+            --bfocus:    rgba(25,135,194,0.45);
+            --blue:      #1987C2;
+            --blue-lt:   #1572a8;
+            --blue-glow: rgba(25,135,194,0.18);
+            --green:     #18b814;
+            --danger:    #e53e3e;
+            --amber:     #d97706;
+            --t1:        #0d1117;
+            --t2:        #4a5568;
+            --tm:        #9aa3b0;
+            --r:         20px;
+            --rs:        12px;
+            --sw:        72px;
+            --so:        240px;
+            --th:        62px;
+            --tr:        0.38s cubic-bezier(0.4,0,0.2,1);
+        }
+        *,*::before,*::after { margin:0; padding:0; box-sizing:border-box }
+        html { scroll-behavior:smooth }
+        body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--t1); min-height:100vh }
+        body::before {
+            content:''; position:fixed; top:-200px; left:-200px; width:600px; height:600px;
+            background:radial-gradient(circle,rgba(25,135,194,0.09) 0%,transparent 65%);
+            border-radius:50%; pointer-events:none; z-index:0;
+            animation:blob 20s ease-in-out infinite alternate;
+        }
+        @keyframes blob { from{transform:translate(0,0)} to{transform:translate(40px,30px)} }
+
+        /* ── Sidebar ── */
+        .sidebar {
+            position:fixed; top:0; left:0; width:var(--sw); height:100vh;
+            background:rgba(255,255,255,0.93); backdrop-filter:blur(24px);
+            border-right:1px solid var(--border); box-shadow:2px 0 20px rgba(0,0,0,0.07);
+            display:flex; flex-direction:column; align-items:center;
+            padding:18px 0 24px; z-index:200; transition:width var(--tr); overflow:hidden;
+        }
+        .sidebar.expanded { width:var(--so) }
+        .sb-toggle {
+            width:36px; height:36px; background:rgba(25,135,194,0.10);
+            border:1px solid rgba(25,135,194,0.20); border-radius:10px;
+            display:flex; align-items:center; justify-content:center;
+            cursor:pointer; color:var(--blue); font-size:13px;
+            margin-bottom:18px; flex-shrink:0; transition:all 0.2s;
+        }
+        .sb-toggle:hover { background:rgba(25,135,194,0.18) }
+        .sb-toggle i { transition:transform var(--tr) }
+        .sidebar.expanded .sb-toggle i { transform:rotate(180deg) }
+        .sb-logo {
+            display:flex; align-items:center; gap:10px; padding:0 14px;
+            margin-bottom:20px; flex-shrink:0; overflow:hidden; width:100%;
+        }
+        .sb-logo img { width:38px; height:38px; object-fit:contain; flex-shrink:0; border-radius:8px }
+        .sb-logo-txt {
+            font-family:'Sora',sans-serif; font-size:13px; font-weight:700;
+            white-space:nowrap; opacity:0; transition:opacity 0.25s 0.1s;
+            background:linear-gradient(90deg,var(--blue),var(--green));
+            -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+        }
+        .sidebar.expanded .sb-logo-txt { opacity:1 }
+        .nav-links { width:100%; flex:1 }
+        .nav-link {
+            display:flex; align-items:center; gap:14px; padding:11px 14px;
+            color:var(--t2); text-decoration:none; font-size:13px; font-weight:500;
+            white-space:nowrap; border-left:3px solid transparent; transition:all 0.2s; margin:1px 0;
+        }
+        .nav-link i { width:22px; text-align:center; font-size:14px; color:var(--blue); flex-shrink:0 }
+        .nav-link span { opacity:0; transition:opacity 0.2s; pointer-events:none }
+        .sidebar.expanded .nav-link span { opacity:1 }
+        .nav-link:hover { color:var(--blue); background:rgba(25,135,194,0.07); border-left-color:var(--blue) }
+        .nav-link.active { color:var(--blue); background:rgba(25,135,194,0.10); border-left-color:var(--blue); font-weight:600 }
+        .nav-link.danger i { color:var(--danger) }
+        .nav-link.danger:hover { color:var(--danger); background:rgba(229,62,62,0.06); border-left-color:var(--danger) }
+        .sb-bottom { margin-top:auto; width:100% }
+
+        /* ── Topbar ── */
+        .topbar {
+            position:fixed; top:0; left:var(--sw); right:0; height:var(--th);
+            background:rgba(255,255,255,0.82); backdrop-filter:blur(20px);
+            border-bottom:1px solid var(--border); box-shadow:0 1px 16px rgba(0,0,0,0.06);
+            display:flex; align-items:center; padding:0 32px; gap:12px;
+            z-index:100; transition:left var(--tr);
+        }
+        .topbar.shifted { left:var(--so) }
+        .tb-brand { display:flex; align-items:center; gap:10px }
+        .tb-brand img { height:32px; width:auto; object-fit:contain }
+        .tb-brand-txt { font-family:'Sora',sans-serif; font-size:14px; font-weight:600; color:var(--t2) }
+        .tb-div { width:1px; height:20px; background:var(--border) }
+        .tb-page { font-size:13px; color:var(--tm) }
+        .tb-right { margin-left:auto; display:flex; align-items:center; gap:12px }
+        .tb-avatar {
+            width:34px; height:34px; border-radius:50%;
+            background:linear-gradient(135deg,var(--blue),var(--green));
+            display:flex; align-items:center; justify-content:center;
+            font-size:13px; color:#fff; font-weight:600;
+        }
+        .btn-logout {
+            display:inline-flex; align-items:center; gap:7px;
+            background:rgba(229,62,62,0.08); color:var(--danger);
+            border:1px solid rgba(229,62,62,0.2); border-radius:10px;
+            padding:7px 16px; font-size:12.5px; font-weight:600;
+            text-decoration:none; transition:all 0.2s;
+        }
+        .btn-logout:hover { background:rgba(229,62,62,0.15); color:var(--danger); transform:translateY(-1px) }
+
+        /* ── Main ── */
+        .main { margin-left:var(--sw); padding-top:var(--th); position:relative; z-index:1; min-height:100vh }
+        .page-content { padding:32px 36px; max-width:780px }
+
+        /* Page header */
+        .page-label { font-size:11px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--blue); margin-bottom:6px }
+        .page-title { font-family:'Sora',sans-serif; font-size:24px; font-weight:700; margin-bottom:6px }
+        .page-sub { font-size:13.5px; color:var(--tm); margin-bottom:28px }
+
+        /* DB warn */
+        .db-warn {
+            display:flex; align-items:center; gap:10px;
+            background:rgba(217,119,6,0.10); border:1px solid rgba(217,119,6,0.25);
+            border-radius:var(--rs); padding:14px 18px; font-size:13px;
+            color:#92400e; margin-bottom:20px;
+        }
+        .db-warn i { color:var(--amber); font-size:16px; flex-shrink:0 }
+
+        /* ── Cards ── */
+        .card {
+            background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+            backdrop-filter:blur(12px); box-shadow:0 2px 16px rgba(0,0,0,0.06);
+            margin-bottom:20px; overflow:hidden;
+        }
+        .card-head {
+            padding:18px 26px; border-bottom:1px solid var(--border);
+            display:flex; align-items:center; gap:12px;
+        }
+        .ch-icon { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:16px }
+        .ic-blue  { background:rgba(25,135,194,0.12); color:var(--blue) }
+        .ic-green { background:rgba(24,184,20,0.11);  color:var(--green) }
+        .card-head h3 { font-family:'Sora',sans-serif; font-size:15px; font-weight:600 }
+        .card-body { padding:24px 26px }
+
+        /* ── Form ── */
+        .form-label { display:block; font-size:12px; font-weight:600; color:var(--t2); margin-bottom:6px }
+
+        textarea.form-control {
+            width:100%; padding:14px;
+            background:rgba(255,255,255,0.75); border:1px solid var(--border);
+            border-radius:var(--rs); font-family:'DM Sans',sans-serif;
+            font-size:14px; color:var(--t1); outline:none;
+            transition:all 0.2s; resize:vertical; min-height:130px; line-height:1.6;
+        }
+        textarea.form-control:focus {
+            border-color:var(--bfocus); box-shadow:0 0 0 3px rgba(25,135,194,0.12); background:#fff;
+        }
+        textarea.form-control::placeholder { color:var(--tm) }
+
+        /* Char counter */
+        .char-counter { font-size:12px; color:var(--tm); text-align:right; margin-top:4px }
+        .char-counter.warn { color:var(--amber) }
+        .char-counter.over { color:var(--danger) }
+
+        /* Tipo envío — radio cards */
+        .send-options { display:flex; gap:12px; margin-bottom:18px; flex-wrap:wrap }
+        .send-opt {
+            flex:1; min-width:160px; padding:14px 18px;
+            background:rgba(255,255,255,0.7); border:2px solid var(--border);
+            border-radius:var(--rs); cursor:pointer; transition:all 0.2s;
+            display:flex; align-items:center; gap:12px; user-select:none;
+        }
+        .send-opt:hover { border-color:rgba(25,135,194,0.35) }
+        .send-opt.selected { border-color:var(--blue); background:rgba(25,135,194,0.07) }
+        .send-opt input[type="radio"] { display:none }
+        .send-opt-icon {
+            width:36px; height:36px; border-radius:10px; flex-shrink:0;
+            display:flex; align-items:center; justify-content:center; font-size:16px;
+        }
+        .opt-all  .send-opt-icon { background:rgba(25,135,194,0.12); color:var(--blue) }
+        .opt-ind  .send-opt-icon { background:rgba(24,184,20,0.11);  color:var(--green) }
+        .send-opt h4 { font-family:'Sora',sans-serif; font-size:13px; font-weight:600; margin-bottom:2px }
+        .send-opt p  { font-size:11.5px; color:var(--tm); margin:0 }
+        .send-opt.selected h4 { color:var(--blue) }
+
+        /* Select usuario */
+        .form-select {
+            width:100%; padding:11px 14px;
+            background:rgba(255,255,255,0.75); border:1px solid var(--border);
+            border-radius:var(--rs); font-family:'DM Sans',sans-serif;
+            font-size:14px; color:var(--t1); outline:none;
+            transition:all 0.2s; appearance:none;
+            background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%239aa3b0' viewBox='0 0 16 16'%3E%3Cpath d='M7.247 11.14L2.451 5.658C1.885 5.013 2.345 4 3.204 4h9.592a1 1 0 0 1 .753 1.659l-4.796 5.48a1 1 0 0 1-1.506 0z'/%3E%3C/svg%3E");
+            background-repeat:no-repeat; background-position:right 14px center;
+        }
+        .form-select:focus { border-color:var(--bfocus); box-shadow:0 0 0 3px rgba(25,135,194,0.12) }
+
+        .user-select-wrap { display:none; margin-top:16px }
+        .user-select-wrap.show { display:block }
+
+        /* Info pill */
+        .info-pill {
+            display:inline-flex; align-items:center; gap:8px;
+            background:rgba(25,135,194,0.08); border:1px solid rgba(25,135,194,0.18);
+            border-radius:50px; padding:7px 14px; font-size:12.5px; color:var(--blue);
+            margin-bottom:20px;
+        }
+
+        /* Bienvenida */
+        .welcome-bar {
+            display:flex; align-items:center; gap:10px;
+            background:rgba(24,184,20,0.07); border:1px solid rgba(24,184,20,0.18);
+            border-radius:var(--rs); padding:12px 18px; font-size:13px;
+            color:#166e13; margin-bottom:24px;
+        }
+        .welcome-bar i { color:var(--green); flex-shrink:0 }
+
+        /* Submit */
+        .btn-submit {
+            width:100%; padding:14px;
+            background:linear-gradient(135deg,var(--blue),var(--blue-lt));
+            color:#fff; border:none; border-radius:var(--rs);
+            font-family:'DM Sans',sans-serif; font-size:15px; font-weight:700;
+            cursor:pointer; transition:all 0.25s;
+            box-shadow:0 4px 20px var(--blue-glow);
+            display:flex; align-items:center; justify-content:center; gap:10px;
+        }
+        .btn-submit:hover { transform:translateY(-2px); box-shadow:0 8px 28px var(--blue-glow) }
+        .btn-submit:active { transform:translateY(0) }
+        .btn-submit:disabled { opacity:0.6; cursor:not-allowed; transform:none }
+
+        /* Footer */
+        .footer {
+            border-top:1px solid var(--border); margin:0 36px;
+            padding:22px 0; display:flex; justify-content:space-between;
+            flex-wrap:wrap; gap:12px;
+        }
+        .footer a { font-size:12px; color:var(--blue); text-decoration:none }
+        .footer p { font-size:12px; color:var(--tm) }
+
+        /* Back to top */
+        .btt {
+            position:fixed; bottom:26px; right:26px; width:42px; height:42px; border-radius:50%;
+            background:linear-gradient(135deg,var(--blue),var(--green));
+            display:flex; align-items:center; justify-content:center;
+            color:#fff; font-size:15px; text-decoration:none;
+            box-shadow:0 4px 18px var(--blue-glow); z-index:300;
+            opacity:0; pointer-events:none; transition:all 0.3s;
+        }
+        .btt.show { opacity:1; pointer-events:all }
+        .btt:hover { transform:translateY(-3px); color:#fff }
+
+        ::-webkit-scrollbar { width:5px }
+        ::-webkit-scrollbar-track { background:#eef0f5 }
+        ::-webkit-scrollbar-thumb { background:#c8d0dc; border-radius:10px }
+
+        @media(max-width:768px) {
+            .sidebar { display:none } .topbar { left:0 }
+            .main { margin-left:0 } .page-content { padding:20px 16px }
+            .send-options { flex-direction:column }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ── Sidebar ── -->
+<aside class="sidebar" id="sidebar">
+    <button class="sb-toggle" id="sbToggle"><i class="fas fa-chevron-right"></i></button>
+    <div class="sb-logo">
+        <img src="img/escsinfon.png" alt="Logo">
+        <span class="sb-logo-txt">Logisterra</span>
+    </div>
+    <nav class="nav-links">
+        <a href="lgdashboard.html" class="nav-link"><i class="fas fa-house"></i><span>Inicio</span></a>
+        <a href="lgadd.html"       class="nav-link"><i class="fas fa-user-plus"></i><span>Agregar</span></a>
+        <a href="lgpayment.html"   class="nav-link"><i class="fas fa-credit-card"></i><span>Pagos</span></a>
+        <a href="lghistory.html"   class="nav-link"><i class="fas fa-clock-rotate-left"></i><span>Historial</span></a>
+        <a href="lgcustomers.html" class="nav-link"><i class="fas fa-users"></i><span>Usuarios</span></a>
+		<a href="lgregistroadmin.html" class="nav-item nav-link" ><i class="fa fa-user-plus me-2" ></i><span>Registro</span></a>
+        <a href="lgtrash.html" class="nav-item nav-link" ><i class="fas fa-truck me-2"></i><span>Servicios</span></a>
+    </nav>
+    <div class="sb-bottom">
+        <a href="logout.php" class="nav-link danger">
+            <i class="fas fa-arrow-right-from-bracket"></i><span>Cerrar sesión</span>
+        </a>
+    </div>
+</aside>
+
+<!-- ── Topbar ── -->
+<header class="topbar" id="topbar">
+    <div class="tb-brand">
+        <img src="img/escsinfon.png" alt="Logo">
+        <span class="tb-brand-txt">Seguridad Inteligente</span>
+    </div>
+    <div class="tb-div"></div>
+    <span class="tb-page">Enviar Mensaje</span>
+    <div class="tb-right">
+        <div class="tb-avatar">
+            <?php echo strtoupper(substr($nombre_usuario ?: 'U', 0, 1)); ?>
+        </div>
+        <a href="logout.php" class="btn-logout"><i class="fas fa-arrow-right-from-bracket"></i> Salir</a>
+    </div>
+</header>
+
+<!-- ── Main ── -->
+<main class="main" id="main">
+<div class="page-content">
+
+    <div class="page-label">Comunicación</div>
+    <div class="page-title">Enviar mensaje</div>
+    <div class="page-sub">Envía notificaciones a los residentes del fraccionamiento</div>
+
+    <?php if ($nombre_usuario): ?>
+    <div class="welcome-bar">
+        <i class="fas fa-circle-check"></i>
+        Bienvenido, <strong style="margin-left:4px"><?php echo htmlspecialchars($nombre_usuario); ?></strong>
+    </div>
+    <?php endif; ?>
+
+    <?php if (!$db_ok): ?>
+    <div class="db-warn">
+        <i class="fas fa-triangle-exclamation"></i>
+        <div><strong>Sin conexión a base de datos.</strong> Configura <code>config/dbsec.php</code>. El envío de mensajes puede no funcionar correctamente.</div>
+    </div>
+    <?php endif; ?>
+
+    <!-- ── Formulario ── -->
+    <form method="POST" action="<?php echo htmlspecialchars($_SERVER['PHP_SELF']); ?>" id="msgForm">
+
+        <!-- Mensaje -->
+        <div class="card">
+            <div class="card-head">
+                <div class="ch-icon ic-blue"><i class="fas fa-pen-to-square"></i></div>
+                <h3>Redactar mensaje</h3>
+            </div>
+            <div class="card-body">
+                <label class="form-label">Contenido del mensaje</label>
+                <textarea name="mensaje" id="mensajeInput" class="form-control"
+                          rows="5" required maxlength="500"
+                          placeholder="Escribe el mensaje que recibirán los residentes…"
+                          oninput="updateCounter(this)"></textarea>
+                <div class="char-counter" id="charCounter">0 / 500 caracteres</div>
+            </div>
+        </div>
+
+        <!-- Destinatarios -->
+        <div class="card">
+            <div class="card-head">
+                <div class="ch-icon ic-green"><i class="fas fa-users"></i></div>
+                <h3>Destinatarios</h3>
+            </div>
+            <div class="card-body">
+
+                <label class="form-label">¿A quién enviar?</label>
+                <div class="send-options">
+                    <label class="send-opt opt-all selected" onclick="selectOpt(this,'todos')">
+                        <input type="radio" name="tipo_envio" value="todos" checked>
+                        <div class="send-opt-icon"><i class="fas fa-users"></i></div>
+                        <div>
+                            <h4>Todos los residentes</h4>
+                            <p><?php echo count($usuarios); ?> usuarios registrados</p>
+                        </div>
+                    </label>
+                    <label class="send-opt opt-ind" onclick="selectOpt(this,'individual')">
+                        <input type="radio" name="tipo_envio" value="individual">
+                        <div class="send-opt-icon"><i class="fas fa-user"></i></div>
+                        <div>
+                            <h4>Usuario específico</h4>
+                            <p>Selecciona un residente</p>
+                        </div>
+                    </label>
+                </div>
+
+                <!-- Select usuario individual -->
+                <div class="user-select-wrap" id="userSelectWrap">
+                    <label class="form-label">Seleccionar residente</label>
+                    <select name="usuario_id" class="form-select">
+                        <?php if (empty($usuarios)): ?>
+                            <option value="">— Sin usuarios registrados —</option>
+                        <?php else: ?>
+                            <?php foreach ($usuarios as $u): ?>
+                                <option value="<?php echo (int)$u['Id']; ?>">
+                                    <?php echo htmlspecialchars($u['nombre']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </select>
+                </div>
+
+            </div>
+        </div>
+
+        <button type="submit" name="enviar" class="btn-submit" id="btnEnviar">
+            <i class="fas fa-paper-plane"></i> Enviar mensaje
+        </button>
+
+    </form>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <a href="https://www.logisterra.com.mx" target="_blank">www.logisterra.com.mx</a>
+        <p>© <?php echo date('Y'); ?> Logisterra</p>
+    </footer>
+
+</div>
+</main>
+
+<a href="#" class="btt" id="btt"><i class="fas fa-arrow-up"></i></a>
+
+<!-- ✅ Solo Bootstrap 5 + jQuery una vez -->
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+<script>
+/* ── Toggle sidebar ── */
+const sidebar = document.getElementById('sidebar');
+const topbar  = document.getElementById('topbar');
+const mainEl  = document.getElementById('main');
+document.getElementById('sbToggle').addEventListener('click', () => {
+    const exp = sidebar.classList.toggle('expanded');
+    topbar.classList.toggle('shifted', exp);
+    mainEl.style.marginLeft = exp ? 'var(--so)' : 'var(--sw)';
+});
+
+/* ── Seleccionar opción de envío ── */
+function selectOpt(el, val) {
+    document.querySelectorAll('.send-opt').forEach(o => o.classList.remove('selected'));
+    el.classList.add('selected');
+    el.querySelector('input[type="radio"]').checked = true;
+    document.getElementById('userSelectWrap').classList.toggle('show', val === 'individual');
+}
+
+/* ── Contador de caracteres ── */
+function updateCounter(ta) {
+    const len = ta.value.length;
+    const max = parseInt(ta.getAttribute('maxlength'));
+    const el  = document.getElementById('charCounter');
+    el.textContent = `${len} / ${max} caracteres`;
+    el.className = 'char-counter' + (len > max * 0.9 ? (len >= max ? ' over' : ' warn') : '');
+}
+
+/* ── Confirmar antes de enviar ── */
+document.getElementById('msgForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const msg   = document.getElementById('mensajeInput').value.trim();
+    const tipo  = document.querySelector('input[name="tipo_envio"]:checked')?.value;
+    const dest  = tipo === 'todos' ? 'todos los residentes' : 'el usuario seleccionado';
+    if (!msg) return;
+
+    Swal.fire({
+        icon: 'question',
+        title: '¿Enviar mensaje?',
+        html: `Se enviará a <strong>${dest}</strong>:<br><br><em style="color:#4a5568;font-size:14px">"${msg.substring(0,80)}${msg.length>80?'…':''}"</em>`,
+        showCancelButton: true,
+        confirmButtonText: '<i class="fas fa-paper-plane"></i> Sí, enviar',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: 'var(--blue)',
+        cancelButtonColor: '#e2e8f0',
+    }).then(result => {
+        if (result.isConfirmed) {
+            document.getElementById('btnEnviar').disabled = true;
+            document.getElementById('btnEnviar').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Enviando…';
+            this.submit();
+        }
+    });
+});
+
+/* ── Flash messages ── */
+<?php if (!empty($flash_msg)): ?>
+document.addEventListener('DOMContentLoaded', () => {
+    Swal.fire({
+        icon: '<?php echo $flash_type; ?>',
+        title: '<?php echo $flash_type === "success" ? "¡Enviado!" : ($flash_type === "warning" ? "Atención" : "Error"); ?>',
+        text: '<?php echo $flash_msg; ?>',
+        confirmButtonColor: 'var(--blue)',
+        timer: 4500, timerProgressBar: true
+    });
+});
+<?php endif; ?>
+
+/* ── Back to top ── */
+window.addEventListener('scroll', () =>
+    document.getElementById('btt').classList.toggle('show', scrollY > 200)
+);
+</script>
+
+</body>
+</html>
