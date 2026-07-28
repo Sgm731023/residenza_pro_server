@@ -7,3 +7,4 @@ webhook_log.txt
 clave_servicio.txt
 fecha_corte.txt
 backup.sql
+test_stripe.php

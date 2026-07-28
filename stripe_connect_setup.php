@@ -10,7 +10,7 @@
 
 require_once __DIR__ . '/vendor/autoload.php';
 
-\Stripe\Stripe::setApiKey('sk_test_51SQ9RqCpdPnlfNW9Y6oG9YKqoWQSk6MvCjUfL4fRNEuGODD9D0g4dmRvSPEPEpl24CrcmrOzZycRWvVDRtABfq8100qHojviyo'); // ← reemplazar
+\Stripe\Stripe::setApiKey('sk_test_REEMPLAZAR'); // ← reemplazar
 
 // ── Configuración de BD ────────────────────────────────────
 $db_host     = 'localhost';
